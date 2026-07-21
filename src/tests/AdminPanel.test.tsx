@@ -1,4 +1,4 @@
-// src/frontedtests/AdminPanel.test.tsx
+
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import AdminPanel from '../pages/AdminPanel'
@@ -122,7 +122,7 @@ describe('AdminPanel', () => {
         expect(screen.getByText('⬡ ADMIN')).toBeInTheDocument()
         expect(screen.getByText('Panel zarządzania')).toBeInTheDocument()
         expect(screen.getByText('Dashboard')).toBeInTheDocument()
-        expect(screen.getByText('Administratorzy')).toBeInTheDocument()
+        expect(screen.getByText('Administratorzy', { selector: '.ap-nav__label' })).toBeInTheDocument()
         expect(screen.getByText('Sesje')).toBeInTheDocument()
 
         expect(await screen.findByText('Panel główny')).toBeInTheDocument()
@@ -359,7 +359,7 @@ describe('AdminPanel', () => {
             render(<AdminPanel />)
             await screen.findByText('Panel główny')
 
-            fireEvent.click(screen.getByRole('button', { name: /Uprawnienia/ }))
+            fireEvent.click(screen.getByText('Uprawnienia', { selector: '.ap-nav__label' }).closest('button')!)
 
             expect(await screen.findByText('manage_users')).toBeInTheDocument()
         })
@@ -369,7 +369,7 @@ describe('AdminPanel', () => {
 
             render(<AdminPanel />)
             await screen.findByText('Panel główny')
-            fireEvent.click(screen.getByRole('button', { name: /Uprawnienia/ }))
+            fireEvent.click(screen.getByText('Uprawnienia', { selector: '.ap-nav__label' }).closest('button')!)
             await screen.findByText('manage_users')
 
             fireEvent.click(screen.getByRole('button', { name: '+ Dodaj uprawnienie' }))

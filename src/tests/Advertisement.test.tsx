@@ -185,21 +185,20 @@ describe('Advertisement', () => {
 
         // Po początkowym mocku (lista pusta), nadpisujemy fetch by obsłużył POST
         global.fetch = vi.fn((url: string, options?: any) => {
-            if (url.includes('/Ads') && !options) {
-                return Promise.resolve({ ok: true, json: () => Promise.resolve([]) } as Response)
+            if (url.includes('/Ads') && options?.method === 'POST') {
+                return Promise.resolve({ ok: true, json: () => Promise.resolve(createdAd) } as Response)
             }
             if (url.includes('/Subcategories')) {
                 return Promise.resolve({ ok: true, json: () => Promise.resolve(mockSubcategories) } as Response)
             }
-            if (url.includes('/AdMedia') && !options) {
+            if (url.includes('/AdMedia')) {
                 return Promise.resolve({ ok: true, json: () => Promise.resolve([]) } as Response)
             }
-            if (url.includes('/Ads') && options?.method === 'POST') {
-                return Promise.resolve({ ok: true, json: () => Promise.resolve(createdAd) } as Response)
+            if (url.includes('/Ads')) {
+                return Promise.resolve({ ok: true, json: () => Promise.resolve([]) } as Response)
             }
             return Promise.resolve({ ok: false, json: () => Promise.resolve(null) } as Response)
         }) as any
-
         renderComponent()
         await screen.findByText('Brak ogłoszeń. Dodaj pierwsze!')
 
@@ -341,8 +340,9 @@ describe('Advertisement', () => {
         const galleryButton = screen.getByRole('button', { name: /Zdjęcia/ })
         fireEvent.click(galleryButton)
 
-        expect(await screen.findByText('Brak plików.')).not.toBeInTheDocument()
-        expect(screen.getByAltText('Zdjęcie #1')).toBeInTheDocument()
+
+        expect(await screen.getByAltText('Zdjęcie #1')).toBeInTheDocument()
+        expect(screen.queryByText('Brak plików.')).not.toBeInTheDocument()
 
         fireEvent.click(galleryButton)
         expect(screen.queryByAltText('Zdjęcie #1')).not.toBeInTheDocument()
@@ -355,9 +355,7 @@ describe('Advertisement', () => {
         await screen.findByText('Brak ogłoszeń. Dodaj pierwsze!')
         fireEvent.click(screen.getByRole('button', { name: '+ Dodaj ogłoszenie' }))
 
-        const fileInput = screen.getByLabelText('+ Dodaj pliki').querySelector(
-            'input[type="file"]'
-        ) as HTMLInputElement
+        const fileInput = screen.getByLabelText('+ Dodaj pliki') as HTMLInputElement
 
         const badFile = new File(['content'], 'test.txt', { type: 'text/plain' })
         fireEvent.change(fileInput, { target: { files: [badFile] } })

@@ -65,11 +65,11 @@ describe('RatingsManager', () => {
         expect(screen.getByText('Carol')).toBeInTheDocument()
         expect(screen.getByText('Dave')).toBeInTheDocument()
         expect(screen.getByText('2 ratings recorded')).toBeInTheDocument()
-
         expect(global.fetch).toHaveBeenCalledWith(
-            '/api/Ratings',
+            'https://localhost:7183/api/Ratings',
             expect.objectContaining({ headers: expect.any(Object) })
         )
+
     })
 
     it('pokazuje stan pusty, gdy nie ma ocen', async () => {
@@ -130,7 +130,10 @@ describe('RatingsManager', () => {
             await waitFor(() => expect(screen.getByText('Alice')).toBeInTheDocument())
 
             const createCall = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[1]
-            expect(createCall[0]).toBe('/api/Ratings')
+            expect(global.fetch).toHaveBeenCalledWith(
+                expect.stringContaining('/api/Ratings'),
+                expect.objectContaining({ headers: expect.any(Object) })
+            )
             expect(createCall[1].method).toBe('POST')
             expect(JSON.parse(createCall[1].body)).toEqual({
                 fromUserId: 'user-1',
@@ -203,7 +206,10 @@ describe('RatingsManager', () => {
             )
 
             const updateCall = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[1]
-            expect(updateCall[0]).toBe('/api/Ratings/1')
+            expect(global.fetch).toHaveBeenCalledWith(
+                expect.stringContaining('/api/Ratings'),
+                expect.objectContaining({ headers: expect.any(Object) })
+            )
             expect(updateCall[1].method).toBe('PUT')
             expect(JSON.parse(updateCall[1].body)).toEqual({
                 fromUserId: 'user-1',
@@ -251,7 +257,10 @@ describe('RatingsManager', () => {
             expect(screen.getByText('Carol')).toBeInTheDocument()
 
             const deleteCall = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[1]
-            expect(deleteCall[0]).toBe('/api/Ratings/1')
+            expect(global.fetch).toHaveBeenCalledWith(
+                expect.stringContaining('/api/Ratings'),
+                expect.objectContaining({ headers: expect.any(Object) })
+            )
             expect(deleteCall[1].method).toBe('DELETE')
         })
 

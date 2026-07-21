@@ -225,7 +225,7 @@ describe("UserProfile", () => {
         );
 
         expect(
-            screen.getByText("Czy na pewno chcesz usunąć swoje konto?")
+            screen.getByText(/Czy na pewno chcesz usunąć swoje konto\?/)
         ).toBeInTheDocument();
     });
 

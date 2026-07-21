@@ -1,7 +1,4 @@
 import React, { useEffect, useState, useCallback } from "react";
-
-
-
 export interface RatingDto {
     ratingId: number;
     fromUserId: string;
@@ -32,7 +29,7 @@ interface ApiErrorBody {
 
 // ====== API client ======
 
-const API_BASE = "/api/Ratings";
+const API_BASE = "https://localhost:7183/api/Ratings";
 
 // Provide your auth token however your app stores it (cookie/session/etc).
 // This helper reads a bearer token from localStorage if present; adjust to your auth flow.
@@ -97,7 +94,7 @@ const RatingsApi = {
 
 function StarScore({ score }: { score: number }) {
     return (
-        <span aria-label={`Score ${score} out of 5`}>
+        <span aria-label={`Ocena: ${score} / 5`}>
       {"★".repeat(score)}
             {"☆".repeat(5 - score)}
     </span>

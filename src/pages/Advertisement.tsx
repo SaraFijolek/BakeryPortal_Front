@@ -795,7 +795,14 @@ export default function AdsPage() {
                                             className="ap-btn ap-btn--media ap-btn--sm"
                                             onClick={() => navigate(`/ratingmenager/`)}
                                         >
-                                            ✉ Ocena użytkownika
+                                             Ocena użytkownika
+                                        </button>
+
+                                        <button
+                                            className="ap-btn ap-btn--media ap-btn--sm"
+                                            onClick={() => navigate(`/usermoderation/`)}
+                                        >
+                                            Moderacja  użytkownika
                                         </button>
                                     </div>
 
