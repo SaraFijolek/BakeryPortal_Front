@@ -1017,6 +1017,30 @@ section select {
   align-items: center;
 }
 
+/* ── Log viewer (raw log file lines) ── */
+.ap-log-viewer {
+  background: var(--ap-surface);
+  border: 1px solid var(--ap-border);
+  border-radius: var(--ap-radius);
+  box-shadow: var(--ap-shadow-sm);
+  padding: 0.75rem 0;
+  max-height: 70vh;
+  overflow-y: auto;
+  font-family: "Fira Code", "Fira Mono", monospace;
+  font-size: 0.8rem;
+}
+.ap-log-line {
+  padding: 0.3rem 1rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--ap-text-secondary);
+  border-left: 3px solid transparent;
+}
+.ap-log-line--wrn { color: #92400e; border-left-color: #f59e0b; background: #fffbeb; }
+.ap-log-line--err,
+.ap-log-line--ftl { color: #991b1b; border-left-color: #ef4444; background: #fef2f2; }
+.ap-log-line--dbg { color: var(--ap-text-muted); }
+
 /* ── Loading / Empty inside table area ── */
 .ap-loading {
   display: flex;
@@ -1379,8 +1403,6 @@ section select {
    ADS PAGE — LAYOUT
    ════════════════════════════════════════ */
 
-
-
 /* Wrapper dla zawartości pod topbarem */
 .ap-ads-section {
   padding: 2rem;
@@ -1548,13 +1570,12 @@ section select {
 }
 
 .ap-ad-desc {
-  font-size: 0.875rem;
-  color: var(--ap-text-secondary);
-  line-height: 1.55;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  font-size: 1rem;
+  color: var(--ap-text-primary);
+  line-height: 1.6;
+  -webkit-line-clamp: unset;
+  display: block;
+  overflow: visible;
   margin: 0;
 }
 
@@ -1767,6 +1788,7 @@ section select {
   width: calc(100% - 4rem);
   margin: 1rem auto 0;
 }
+
 /* ════════════════════════════════════════
    ADS ROOT — LAYOUT (strona ogłoszeń)
    ════════════════════════════════════════ */
@@ -1803,6 +1825,81 @@ section select {
   color: var(--ap-text-primary);
   margin: 0;
 }
+
+/* ── Duże zdjęcie na karcie ogłoszenia ── */
+.ap-ad-hero {
+  position: relative;
+  width: 100%;
+  max-width: 280px;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--ap-radius-sm);
+  overflow: hidden;
+  background: var(--ap-surface-2);
+  margin-bottom: 0.5rem;
+}
+
+.ap-ad-hero-media {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ap-ad-hero-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ap-text-muted);
+  font-size: 0.9rem;
+}
+
+.ap-hero-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  margin: 0;
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--ap-text-primary);
+  border: none;
+  border-radius: 50%;
+  font-size: 1.2rem;
+  font-weight: 400;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--ap-shadow-sm);
+}
+.ap-hero-arrow:hover { background: #fff; }
+.ap-hero-arrow--left  { left: 8px; }
+.ap-hero-arrow--right { right: 8px; }
+
+.ap-hero-dots {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 6px;
+}
+.ap-hero-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.6);
+  cursor: pointer;
+}
+.ap-hero-dot--active {
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+
 /* ════════════════════════════════════════
    ADS PAGE — RESPONSYWNOŚĆ
    ════════════════════════════════════════ */
@@ -1825,6 +1922,9 @@ section select {
   }
   .ap-ad-card {
     padding: 1rem;
+  }
+  .ap-ad-hero {
+    max-width: 100%;   /* na telefonie zdjęcie na całą szerokość karty */
   }
   .ap-ad-actions {
     flex-direction: column;

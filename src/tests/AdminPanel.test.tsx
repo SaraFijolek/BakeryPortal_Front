@@ -30,13 +30,7 @@ const mockSessions = [
 ]
 
 const mockAuditLogs = [
-    {
-        logId: 1,
-        adminId: 'admin-1',
-        action: 'LOGIN',
-        createdAt: '2026-01-01T00:00:00Z',
-        adminEmail: 'jan@test.com',
-    },
+    '2026-01-01 00:00:00.000 +01:00 [INF] Admin jan@test.com zalogował się (LOGIN)',
 ]
 
 const mockPermissions = [
@@ -348,7 +342,7 @@ describe('AdminPanel', () => {
 
             fireEvent.click(screen.getByRole('button', { name: /Logi audytu/ }))
 
-            expect(await screen.findByText('LOGIN')).toBeInTheDocument()
+            expect(await screen.findByText(/zalogował się \(LOGIN\)/)).toBeInTheDocument()
         })
     })
 
@@ -404,12 +398,12 @@ describe('AdminPanel', () => {
         })
     })
 
-    describe('Widok Moderacja ogłoszeń', () => {
+    describe('Widok Moderacja niefajnych ogłoszeń', () => {
         it('renderuje listę moderacji ogłoszeń', async () => {
             mockApi()
             render(<AdminPanel />)
             await screen.findByText('Panel główny')
-            fireEvent.click(screen.getByRole('button', { name: /Moderacja ogłoszeń/ }))
+            fireEvent.click(screen.getByRole('button', { name: /Moderacja niefajnych ogłoszeń/ }))
             expect(await screen.findByText('REMOVE')).toBeInTheDocument()
             expect(screen.getByText('Spam')).toBeInTheDocument()
         })
@@ -418,7 +412,7 @@ describe('AdminPanel', () => {
             mockApi({ adModerations: [] })
             render(<AdminPanel />)
             await screen.findByText('Panel główny')
-            fireEvent.click(screen.getByRole('button', { name: /Moderacja ogłoszeń/ }))
+            fireEvent.click(screen.getByRole('button', { name: /Moderacja niefajnych ogłoszeń/ }))
             expect(await screen.findByText('Brak danych')).toBeInTheDocument()
         })
     })

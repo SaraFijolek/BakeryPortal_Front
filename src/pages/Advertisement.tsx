@@ -105,6 +105,9 @@ export default function AdsPage() {
     const [uploadError, setUploadError] = useState<string | null>(null);
     const [deletingMediaId, setDeletingMediaId] = useState<number | null>(null);
 
+    /* ── Aktywne zdjęcie w dużej karuzeli (hero) na karcie ogłoszenia ── */
+    const [heroIndex, setHeroIndex] = useState<Record<number, number>>({});
+
     const fileInputRef = useRef<HTMLInputElement>(null);
     const existingFileInputRef = useRef<HTMLInputElement>(null);
 
@@ -406,6 +409,23 @@ export default function AdsPage() {
     };
 
     /* ─────────────────────────────────────────
+       Duża karuzela (hero) na karcie ogłoszenia
+    ───────────────────────────────────────── */
+    const getHeroIndex = (adId: number) => heroIndex[adId] ?? 0;
+
+    const setHeroIndexFor = (adId: number, idx: number) => {
+        setHeroIndex((prev) => ({ ...prev, [adId]: idx }));
+    };
+
+    const nextHeroImage = (adId: number, len: number) => {
+        setHeroIndexFor(adId, (getHeroIndex(adId) + 1) % len);
+    };
+
+    const prevHeroImage = (adId: number, len: number) => {
+        setHeroIndexFor(adId, (getHeroIndex(adId) - 1 + len) % len);
+    };
+
+    /* ─────────────────────────────────────────
        Render states
     ───────────────────────────────────────── */
     if (loading) return (
@@ -684,7 +704,10 @@ export default function AdsPage() {
                     <ul className="ap-ads-list">
                         {ads.map((ad) => {
                             const isMediaOpen = expandedMediaAdId === ad.adId;
-                            const mediaCount = ad.media?.length ?? 0;
+                            const media = ad.media ?? [];
+                            const mediaCount = media.length;
+                            const activeIndex = getHeroIndex(ad.adId);
+                            const activeMedia = mediaCount > 0 ? media[activeIndex] : null;
 
                             return (
                                 <li key={ad.adId} className="ap-ad-card">
@@ -700,31 +723,57 @@ export default function AdsPage() {
                                         </span>
                                     </div>
 
-                                    {/* Miniaturka głównego zdjęcia na karcie */}
-                                    {mediaCount > 0 && !isMediaOpen && (
-                                        <div className="ap-ad-thumb-row">
-                                            {(ad.media ?? []).slice(0, 3).map((m) =>
-                                                m.mediaType === "video" ? (
-                                                    <video
-                                                        key={m.mediaId}
-                                                        src={m.url}
-                                                        className="ap-ad-thumb"
-                                                        preload="metadata"
-                                                    />
-                                                ) : (
-                                                    <img
-                                                        key={m.mediaId}
-                                                        src={m.url}
-                                                        alt=""
-                                                        className="ap-ad-thumb"
-                                                    />
-                                                )
-                                            )}
-                                            {mediaCount > 3 && (
-                                                <span className="ap-ad-thumb-more">+{mediaCount - 3}</span>
-                                            )}
-                                        </div>
-                                    )}
+                                    {/* ── DUŻE ZDJĘCIE GŁÓWNE (hero) ── */}
+                                    <div className="ap-ad-hero">
+                                        {activeMedia ? (
+                                            activeMedia.mediaType === "video" ? (
+                                                <video
+                                                    key={activeMedia.mediaId}
+                                                    src={activeMedia.url}
+                                                    className="ap-ad-hero-media"
+                                                    controls
+                                                    preload="metadata"
+                                                />
+                                            ) : (
+                                                <img
+                                                    key={activeMedia.mediaId}
+                                                    src={activeMedia.url}
+                                                    alt={ad.title}
+                                                    className="ap-ad-hero-media"
+                                                />
+                                            )
+                                        ) : (
+                                            <div className="ap-ad-hero-placeholder">Brak zdjęcia</div>
+                                        )}
+
+                                        {mediaCount > 1 && (
+                                            <>
+                                                <button
+                                                    className="ap-hero-arrow ap-hero-arrow--left"
+                                                    onClick={() => prevHeroImage(ad.adId, mediaCount)}
+                                                    aria-label="Poprzednie zdjęcie"
+                                                >
+                                                    ‹
+                                                </button>
+                                                <button
+                                                    className="ap-hero-arrow ap-hero-arrow--right"
+                                                    onClick={() => nextHeroImage(ad.adId, mediaCount)}
+                                                    aria-label="Następne zdjęcie"
+                                                >
+                                                    ›
+                                                </button>
+                                                <div className="ap-hero-dots">
+                                                    {media.map((m, i) => (
+                                                        <span
+                                                            key={m.mediaId}
+                                                            className={`ap-hero-dot ${i === activeIndex ? "ap-hero-dot--active" : ""}`}
+                                                            onClick={() => setHeroIndexFor(ad.adId, i)}
+                                                        />
+                                                    ))}
+                                                </div>
+                                            </>
+                                        )}
+                                    </div>
 
                                     <h3 className="ap-ad-title">{ad.title}</h3>
 
@@ -795,7 +844,7 @@ export default function AdsPage() {
                                             className="ap-btn ap-btn--media ap-btn--sm"
                                             onClick={() => navigate(`/ratingmenager/`)}
                                         >
-                                             Ocena użytkownika
+                                            Ocena użytkownika
                                         </button>
 
                                         <button
@@ -806,7 +855,7 @@ export default function AdsPage() {
                                         </button>
                                     </div>
 
-                                    {/* Galeria istniejących mediów */}
+                                    {/* Galeria istniejących mediów (zarządzanie: dodawanie/usuwanie) */}
                                     {isMediaOpen && (
                                         <div className="ap-media-section">
                                             <div className="ap-media-section-header">
@@ -835,7 +884,7 @@ export default function AdsPage() {
                                                 <p className="ap-media-empty">Brak plików.</p>
                                             ) : (
                                                 <div className="ap-media-grid">
-                                                    {(ad.media ?? []).map((m) => (
+                                                    {media.map((m) => (
                                                         <div key={m.mediaId} className="ap-media-item">
                                                             {m.mediaType === "video" ? (
                                                                 <video src={m.url} className="ap-media-thumb" controls preload="metadata" />

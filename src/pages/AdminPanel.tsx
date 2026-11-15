@@ -59,19 +59,6 @@ interface CreateAdminSessionDto {
     isActive: boolean;
 }
 
-interface AdminAuditLogListItemDto {
-    logId: number;
-    adminId: string;
-    action: string;
-    targetType?: string;
-    targetId?: number;
-    description?: string;
-    ipAddress?: string;
-    createdAt: string;
-    adminUsername?: string;
-    adminEmail?: string;
-}
-
 interface AdminPermissionListItemDto {
     permissionId: number;
     name: string;
@@ -399,7 +386,7 @@ function formatDate(d?: string | null): string {
 interface DashboardProps {
     admins: AdminDto[];
     sessions: AdminSessionListDto[];
-    auditLogs: AdminAuditLogListItemDto[];
+    auditLogs: string[];
     permissions: AdminPermissionListItemDto[];
 }
 
@@ -707,45 +694,50 @@ function SessionsView() {
 
 // ─── Audit logs view ─────────────────────────────────────────────────────────
 
+function logLevelFromLine(line: string): string {
+    const match = line.match(/\[(DBG|INF|WRN|ERR|FTL|VRB)\]/);
+    return match ? match[1].toLowerCase() : "inf";
+}
+
 function AuditLogsView() {
-    const [data, setData] = useState<AdminAuditLogListItemDto[]>([]);
+    const [lines, setLines] = useState<string[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
-    useEffect(() => {
-        (async () => {
-            setLoading(true);
-            try {
-                const result = await apiFetch<AdminAuditLogListItemDto[]>("/AdminAuditLogs");
-                setData(result ?? []);
-            } catch {
-                setError("Błąd ładowania logów.");
-            } finally {
-                setLoading(false);
-            }
-        })();
-    }, []);
+    const load = async () => {
+        setLoading(true);
+        setError(null);
+        try {
+            const result = await apiFetch<string[]>("/AdminAuditLogs");
+            setLines(result ?? []);
+        } catch {
+            setError("Błąd ładowania logów.");
+        } finally {
+            setLoading(false);
+        }
+    };
 
-    const cols: Column<AdminAuditLogListItemDto>[] = [
-        { key: "logId", label: "ID" },
-        { key: "adminId", label: "Admin ID" },
-        {
-            key: "action",
-            label: "Akcja",
-            render: (v) => <span className="ap-action-badge">{String(v)}</span>,
-        },
-        { key: "targetType", label: "Typ zasobu" },
-        { key: "targetId", label: "ID zasobu" },
-        { key: "ipAddress", label: "IP" },
-        { key: "createdAt", label: "Data", render: (v) => formatDate(v as string) },
-    ];
+    useEffect(() => { load(); }, []);
 
     return (
         <>
-            <h1 className="ap-page-title" style={{ marginBottom: "1.75rem" }}>Logi audytu</h1>
+            <div className="ap-page-header">
+                <h1 className="ap-page-title">Logi audytu</h1>
+                <Btn variant="ghost" onClick={load}>Odśwież</Btn>
+            </div>
             {error && <div className="ap-error-alert">{error}</div>}
-            {loading ? <div className="ap-loading">Ładowanie…</div> : (
-                <DataTable cols={cols} rows={data} keyFn={(r) => r.logId} />
+            {loading ? (
+                <div className="ap-loading">Ładowanie…</div>
+            ) : lines.length === 0 ? (
+                <div className="ap-empty">Brak danych</div>
+            ) : (
+                <div className="ap-log-viewer">
+                    {lines.map((line, i) => (
+                        <div key={i} className={`ap-log-line ap-log-line--${logLevelFromLine(line)}`}>
+                            {line}
+                        </div>
+                    ))}
+                </div>
             )}
         </>
     );
@@ -1017,7 +1009,7 @@ function AdModerationsView() {
 
     return (
         <>
-            <h1 className="ap-page-title" style={{ marginBottom: "1.75rem" }}>Moderacja ogłoszeń</h1>
+            <h1 className="ap-page-title" style={{ marginBottom: "1.75rem" }}>Moderacja niefajnych ogłoszeń</h1>
             {error && <div className="ap-error-alert">{error}</div>}
             {loading ? <div className="ap-loading">Ładowanie…</div> : (
                 <DataTable cols={cols} rows={data} keyFn={(r) => r.moderationId} />
@@ -1112,7 +1104,7 @@ const NAV_ITEMS: NavItem[] = [
     { id: "auditlogs", label: "Logi audytu", icon: "◎" },
     { id: "permissions", label: "Uprawnienia", icon: "◆" },
     { id: "rolepermissions", label: "Role & Uprawnienia", icon: "◇" },
-    { id: "admoderations", label: "Moderacja ogłoszeń", icon: "▣" },
+    { id: "admoderations", label: "Moderacja niefajnych ogłoszeń", icon: "▣" },
     { id: "usermoderations", label: "Moderacja użytk.", icon: "▤" },
     { id: "reportedcontents", label: "Zgłoszenia", icon: "▥" },
 ];
@@ -1122,13 +1114,13 @@ export default function AdminPanel() {
     const [collapsed, setCollapsed] = useState(false);
     const [admins, setAdmins] = useState<AdminDto[]>([]);
     const [sessions, setSessions] = useState<AdminSessionListDto[]>([]);
-    const [auditLogs, setAuditLogs] = useState<AdminAuditLogListItemDto[]>([]);
+    const [auditLogs, setAuditLogs] = useState<string[]>([]);
     const [permissions, setPermissions] = useState<AdminPermissionListItemDto[]>([]);
 
     useEffect(() => {
         apiFetch<AdminDto[]>("/Admins").then(setAdmins).catch(() => {});
         apiFetch<AdminSessionListDto[]>("/AdminsSessions/list").then(setSessions).catch(() => {});
-        apiFetch<AdminAuditLogListItemDto[]>("/AdminAuditLogs").then(setAuditLogs).catch(() => {});
+        apiFetch<string[]>("/AdminAuditLogs").then(setAuditLogs).catch(() => {});
         apiFetch<AdminPermissionListItemDto[]>("/AdminPermissions").then(setPermissions).catch(() => {});
     }, []);
 
