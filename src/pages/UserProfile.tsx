@@ -18,14 +18,18 @@ interface UserUpdateDto {
 }
 
 interface Advertisement {
-    id: string;
+    adId: number;
     title: string;
-    description: string;
-    price: number;
-    category: string;
+    description?: string;
+    price?: number;
+    location?: string;
     createdAt: string;
-    isActive: boolean;
+    subcategory?: { subcategoryId: number; name: string } | null;
 }
+
+const API_ORIGIN = "https://localhost:7183";
+const toAbsoluteUrl = (url?: string | null) =>
+    !url ? undefined : /^(https?:|data:)/.test(url) ? url : `${API_ORIGIN}${url}`;
 
 export default function UserProfile() {
     const [user, setUser] = useState<UserDto | null>(null);
@@ -68,7 +72,7 @@ export default function UserProfile() {
             })
             .catch(() => { setError("Nie udało się pobrać danych użytkownika."); setLoading(false); });
 
-        fetch(`https://localhost:7183/api/Advertisements?userId=${userId}`, {
+        fetch(`https://localhost:7183/api/Ads?userId=${userId}`, {
             headers: { Authorization: `Bearer ${token}` },
         })
             .then((res) => { if (!res.ok) throw new Error(); return res.json(); })
@@ -177,8 +181,9 @@ export default function UserProfile() {
 
             if (!res.ok) throw new Error(`Błąd ${res.status}`);
             const data = await res.json();
-            // Zakładamy, że API zwraca { avatarUrl: "..." }
+            // API zwraca { avatarUrl: "/avatars/..." }
             setUser((prev) => prev ? { ...prev, avatarUrl: data.avatarUrl ?? prev.avatarUrl } : prev);
+            setAvatarPreview(null);
         } catch {
             alert("Nie udało się przesłać zdjęcia profilowego.");
             setAvatarPreview(null);
@@ -204,7 +209,7 @@ export default function UserProfile() {
         setIsEditing(false);
     };
 
-    const currentAvatar = avatarPreview ?? user?.avatarUrl;
+    const currentAvatar = avatarPreview ?? toAbsoluteUrl(user?.avatarUrl);
 
     if (loading) return <div className="up-loading"><div className="up-spinner" /><p>Ładowanie profilu…</p></div>;
     if (error) return (
@@ -420,17 +425,16 @@ export default function UserProfile() {
                 ) : (
                     <ul className="up-ads-list">
                         {ads.map((ad) => (
-                            <li key={ad.id} className="up-ad-card">
+                            <li key={ad.adId} className="up-ad-card">
                                 <div className="up-ad-header">
-                                    <span className="up-ad-category">{ad.category}</span>
-                                    <span className={`up-badge ${ad.isActive ? "up-badge--active" : "up-badge--inactive"}`}>
-                                        {ad.isActive ? "Aktywne" : "Nieaktywne"}
-                                    </span>
+                                    <span className="up-ad-category">{ad.subcategory?.name ?? "Bez kategorii"}</span>
                                 </div>
                                 <h3 className="up-ad-title">{ad.title}</h3>
-                                <p className="up-ad-desc">{ad.description}</p>
+                                {ad.description && <p className="up-ad-desc">{ad.description}</p>}
                                 <div className="up-ad-footer">
-                                    <span className="up-ad-price">{ad.price.toLocaleString("pl-PL")} zł</span>
+                                    <span className="up-ad-price">
+                                        {ad.price != null ? `${ad.price.toLocaleString("pl-PL")} zł` : "Cena do uzgodnienia"}
+                                    </span>
                                     <span className="up-ad-date">{new Date(ad.createdAt).toLocaleDateString("pl-PL")}</span>
                                 </div>
                             </li>

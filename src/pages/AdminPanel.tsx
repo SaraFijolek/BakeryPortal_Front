@@ -1,88 +1,16 @@
 
 import { useEffect, useState, type ReactNode } from "react";
-
-interface AdminDto {
-    adminId: string;
-    name: string;
-    email: string;
-    phone?: string;
-    avatarUrl?: string;
-    role: string;
-    isActive: boolean;
-    twoFactorEnabled: boolean;
-    createdAt: string;
-    lastLogin?: string;
-    failedLoginAttempts: number;
-    lockedUntil?: string;
-}
-
-interface CreateAdminDto {
-    name: string;
-    email: string;
-    passwordHash: string;
-    phone?: string;
-    avatarUrl?: string;
-    role: string;
-    isActive: boolean;
-    twoFactorEnabled: boolean;
-}
-
-interface UpdateAdminDto {
-    name: string;
-    email: string;
-    passwordHash?: string;
-    phone?: string;
-    avatarUrl?: string;
-    role: string;
-    isActive: boolean;
-    twoFactorEnabled: boolean;
-}
+import { jwtDecode } from "jwt-decode";
 
 interface AdminSessionListDto {
     sessionId: number;
     adminId: string;
-    sessionToken: string;
     ipAddress: string;
     createdAt: string;
-    expiresAt: string;
+    loggedOutAt?: string;
     isActive: boolean;
     adminUsername?: string;
     adminEmail?: string;
-}
-
-interface CreateAdminSessionDto {
-    adminId: string;
-    sessionToken: string;
-    ipAddress?: string;
-    userAgent?: string;
-    expiresAt: string;
-    isActive: boolean;
-}
-
-interface AdminPermissionListItemDto {
-    permissionId: number;
-    name: string;
-    category?: string;
-    description?: string;
-}
-
-interface CreateAdminPermissionDto {
-    name: string;
-    category?: string;
-    description?: string;
-}
-
-interface AdminRolePermissionListItemDto {
-    rolePermissionId: number;
-    role: string;
-    permissionId: number;
-    permissionName?: string;
-    permissionCategory?: string;
-}
-
-interface CreateAdminRolePermissionDto {
-    role: string;
-    permissionId: number;
 }
 
 interface AdModerationDto {
@@ -123,13 +51,40 @@ interface ReportedContentReadDto {
     resolvedAt?: string;
 }
 
-type ViewId = "dashboard" | "admins" | "sessions" | "auditlogs" | "permissions" | "rolepermissions"
-    | "admoderations" | "usermoderations" | "reportedcontents";
+interface CategoryDto {
+    categoryId: number;
+    name: string;
+}
+
+interface SubcategoryDto {
+    subcategoryId: number;
+    categoryId: number;
+    name: string;
+}
+
+interface PermissionDto {
+    permissionId: number;
+    resource: string;
+    action: string;
+    description?: string;
+}
+
+interface RoleDto {
+    roleId: string;
+    name: string;
+    userCount: number;
+    permissions: PermissionDto[];
+}
+
+type ViewId = "dashboard" | "sessions" | "auditlogs"
+    | "admoderations" | "usermoderations" | "reportedcontents" | "categories" | "subcategories"
+    | "roles" | "permissions";
 
 interface NavItem {
     id: ViewId;
     label: string;
     icon: string;
+    adminOnly?: boolean;
 }
 
 // ─── API helpers ─────────────────────────────────────────────────────────────
@@ -138,6 +93,16 @@ const API_BASE = "https://localhost:7183/api";
 
 function getToken(): string | null {
     return localStorage.getItem("token");
+}
+
+function getUserRole(): string | null {
+    const token = getToken();
+    if (!token) return null;
+    try {
+        return jwtDecode<{ role: string }>(token).role ?? null;
+    } catch {
+        return null;
+    }
 }
 
 function authHeaders(): Record<string, string> {
@@ -171,17 +136,34 @@ function StatusBadge({ active }: BadgeProps) {
     );
 }
 
-function RoleBadge({ role }: { role: string }) {
-    const cls =
-        role?.toLowerCase() === "admin"
-            ? "ap-role-badge--admin"
-            : role?.toLowerCase() === "moderator"
-                ? "ap-role-badge--moderator"
-                : role?.toLowerCase() === "superadmin"
-                    ? "ap-role-badge--superadmin"
-                    : "ap-role-badge--default";
+function roleBadgeVariant(name: string): "admin" | "moderator" | "superadmin" | "default" {
+    const key = name.toLowerCase();
+    if (key.includes("super")) return "superadmin";
+    if (key.includes("admin")) return "admin";
+    if (key.includes("moderator")) return "moderator";
+    return "default";
+}
 
-    return <span className={`ap-role-badge ${cls}`}>{role?.toUpperCase() ?? "—"}</span>;
+function RoleBadge({ name }: { name: string }) {
+    return <span className={`ap-role-badge ap-role-badge--${roleBadgeVariant(name)}`}>{name}</span>;
+}
+
+function PermissionBadge({ permission }: { permission: PermissionDto }) {
+    return (
+        <span className="ap-perm-badge">
+            {permission.resource}.{permission.action}
+        </span>
+    );
+}
+
+function groupPermissionsByResource(permissions: PermissionDto[]): [string, PermissionDto[]][] {
+    const groups = new Map<string, PermissionDto[]>();
+    for (const p of permissions) {
+        const list = groups.get(p.resource) ?? [];
+        list.push(p);
+        groups.set(p.resource, list);
+    }
+    return Array.from(groups.entries()).sort(([a], [b]) => a.localeCompare(b));
 }
 
 interface StatCardProps {
@@ -354,25 +336,6 @@ function SelectField({ label, value, onChange, options }: SelectFieldProps) {
     );
 }
 
-interface CheckFieldProps {
-    label: string;
-    value: boolean;
-    onChange: (v: boolean) => void;
-}
-
-function CheckField({ label, value, onChange }: CheckFieldProps) {
-    return (
-        <label className="ap-check-label">
-            <input
-                type="checkbox"
-                checked={value}
-                onChange={(e) => onChange(e.target.checked)}
-            />
-            {label}
-        </label>
-    );
-}
-
 function formatDate(d?: string | null): string {
     if (!d) return "—";
     return new Date(d).toLocaleString("pl-PL", {
@@ -384,14 +347,11 @@ function formatDate(d?: string | null): string {
 // ─── Views ───────────────────────────────────────────────────────────────────
 
 interface DashboardProps {
-    admins: AdminDto[];
     sessions: AdminSessionListDto[];
     auditLogs: string[];
-    permissions: AdminPermissionListItemDto[];
 }
 
-function DashboardView({ admins, sessions, auditLogs, permissions }: DashboardProps) {
-    const activeAdmins = admins.filter((a) => a.isActive).length;
+function DashboardView({ sessions, auditLogs }: DashboardProps) {
     const activeSessions = sessions.filter((s) => s.isActive).length;
 
     return (
@@ -400,187 +360,9 @@ function DashboardView({ admins, sessions, auditLogs, permissions }: DashboardPr
                 Panel główny
             </h1>
             <div className="ap-stats">
-                <StatCard label="Administratorzy" value={admins.length} sub={`${activeAdmins} aktywnych`} color="teal" />
                 <StatCard label="Aktywne sesje" value={activeSessions} sub="w tej chwili" color="blue" />
                 <StatCard label="Logi audytu" value={auditLogs.length} sub="wszystkich wpisów" color="purple" />
-                <StatCard label="Uprawnienia" value={permissions.length} sub="zdefiniowanych" color="coral" />
             </div>
-
-            <div className="ap-recent">
-                <div className="ap-recent__title">Ostatnio aktywni administratorzy</div>
-                {admins.slice(0, 6).map((a) => (
-                    <div key={a.adminId} className="ap-recent__row">
-                        <div className="ap-recent__info">
-                            <div className="ap-avatar">
-                                {a.name?.slice(0, 2).toUpperCase() ?? "??"}
-                            </div>
-                            <div>
-                                <div className="ap-recent__name">{a.name}</div>
-                                <div className="ap-recent__email">{a.email}</div>
-                            </div>
-                        </div>
-                        <RoleBadge role={a.role} />
-                    </div>
-                ))}
-                {admins.length === 0 && <div className="ap-empty">Brak administratorów</div>}
-            </div>
-        </>
-    );
-}
-
-// ─── Admins view ─────────────────────────────────────────────────────────────
-
-type AdminModalMode = "create" | "edit" | null;
-
-type AdminFormState = Partial<AdminDto & { passwordHash: string }>;
-
-function AdminsView() {
-    const [data, setData] = useState<AdminDto[]>([]);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
-    const [modal, setModal] = useState<AdminModalMode>(null);
-    const [form, setForm] = useState<AdminFormState>({});
-    const [saving, setSaving] = useState(false);
-
-    const load = async () => {
-        setLoading(true);
-        setError(null);
-        try {
-            const result = await apiFetch<AdminDto[]>("/Admins");
-            setData(result ?? []);
-        } catch {
-            setError("Błąd ładowania administratorów.");
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    useEffect(() => { load(); }, []);
-
-    const setField = <K extends keyof AdminFormState>(key: K) =>
-        (value: AdminFormState[K]) => setForm((prev) => ({ ...prev, [key]: value }));
-
-    const openCreate = () => {
-        setForm({ role: "moderator", isActive: true, twoFactorEnabled: false });
-        setModal("create");
-    };
-
-    const openEdit = (row: AdminDto) => {
-        setForm({ ...row });
-        setModal("edit");
-    };
-
-    const handleSave = async () => {
-        setSaving(true);
-        try {
-            if (modal === "create") {
-                const payload: CreateAdminDto = {
-                    name: form.name ?? "",
-                    email: form.email ?? "",
-                    passwordHash: form.passwordHash ?? "",
-                    phone: form.phone,
-                    avatarUrl: form.avatarUrl,
-                    role: form.role ?? "moderator",
-                    isActive: form.isActive ?? true,
-                    twoFactorEnabled: form.twoFactorEnabled ?? false,
-                };
-                await apiFetch("/Admins", { method: "POST", body: JSON.stringify(payload) });
-            } else {
-                const payload: UpdateAdminDto = {
-                    name: form.name ?? "",
-                    email: form.email ?? "",
-                    passwordHash: form.passwordHash,
-                    phone: form.phone,
-                    avatarUrl: form.avatarUrl,
-                    role: form.role ?? "moderator",
-                    isActive: form.isActive ?? true,
-                    twoFactorEnabled: form.twoFactorEnabled ?? false,
-                };
-                await apiFetch(`/Admins/${form.adminId}`, { method: "PUT", body: JSON.stringify(payload) });
-            }
-            setModal(null);
-            load();
-        } catch {
-            setError("Błąd zapisu.");
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    const handleDelete = async (id: string) => {
-        if (!confirm("Na pewno usunąć administratora?")) return;
-        try {
-            await apiFetch(`/Admins/${id}`, { method: "DELETE" });
-            load();
-        } catch {
-            setError("Błąd usuwania.");
-        }
-    };
-
-    const cols: Column<AdminDto>[] = [
-        { key: "name", label: "Imię i nazwisko" },
-        { key: "email", label: "E-mail" },
-        { key: "role", label: "Rola", render: (v) => <RoleBadge role={String(v)} /> },
-        { key: "isActive", label: "Status", render: (v) => <StatusBadge active={Boolean(v)} /> },
-        { key: "twoFactorEnabled", label: "2FA", render: (v) => <span className={v ? "ap-tfa-on" : "ap-tfa-off"}>{v ? "✓ Włączone" : "—"}</span> },
-        { key: "lastLogin", label: "Ostatnie logowanie", render: (v) => formatDate(v as string) },
-    ];
-
-    return (
-        <>
-            <div className="ap-page-header">
-                <h1 className="ap-page-title">Administratorzy</h1>
-                <Btn variant="primary" onClick={openCreate}>+ Dodaj admina</Btn>
-            </div>
-            {error && <div className="ap-error-alert">{error}</div>}
-            {loading ? (
-                <div className="ap-loading">Ładowanie…</div>
-            ) : (
-                <DataTable
-                    cols={cols}
-                    rows={data}
-                    keyFn={(r) => r.adminId}
-                    actions={(row) => (
-                        <>
-                            <Btn size="sm" onClick={() => openEdit(row)}>Edytuj</Btn>
-                            <Btn size="sm" variant="danger" onClick={() => handleDelete(row.adminId)}>Usuń</Btn>
-                        </>
-                    )}
-                />
-            )}
-
-            {modal && (
-                <Modal
-                    title={modal === "create" ? "Nowy administrator" : "Edytuj administratora"}
-                    onClose={() => setModal(null)}
-                >
-                    <Field label="Imię i nazwisko" value={form.name ?? ""} onChange={setField("name")} required />
-                    <Field label="E-mail" value={form.email ?? ""} onChange={setField("email")} type="email" required />
-                    {modal === "create" && (
-                        <Field label="Hasło" value={form.passwordHash ?? ""} onChange={setField("passwordHash")} type="password" required />
-                    )}
-                    <Field label="Telefon" value={form.phone ?? ""} onChange={setField("phone")} />
-                    <Field label="Avatar URL" value={form.avatarUrl ?? ""} onChange={setField("avatarUrl")} />
-                    <SelectField
-                        label="Rola"
-                        value={form.role ?? "moderator"}
-                        onChange={setField("role")}
-                        options={[
-                            { value: "moderator", label: "Moderator" },
-                            { value: "admin", label: "Admin" },
-                            { value: "superadmin", label: "Superadmin" },
-                        ]}
-                    />
-                    <CheckField label="Konto aktywne" value={form.isActive ?? true} onChange={setField("isActive")} />
-                    <CheckField label="Włącz 2FA" value={form.twoFactorEnabled ?? false} onChange={setField("twoFactorEnabled")} />
-                    <div className="ap-modal__footer">
-                        <Btn variant="ghost" onClick={() => setModal(null)}>Anuluj</Btn>
-                        <Btn variant="primary" onClick={handleSave} disabled={saving}>
-                            {saving ? "Zapisywanie…" : "Zapisz"}
-                        </Btn>
-                    </div>
-                </Modal>
-            )}
         </>
     );
 }
@@ -591,9 +373,6 @@ function SessionsView() {
     const [data, setData] = useState<AdminSessionListDto[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
-    const [showModal, setShowModal] = useState(false);
-    const [form, setForm] = useState<Partial<CreateAdminSessionDto>>({});
-    const [saving, setSaving] = useState(false);
 
     const load = async () => {
         setLoading(true);
@@ -610,83 +389,25 @@ function SessionsView() {
 
     useEffect(() => { load(); }, []);
 
-    const setField = <K extends keyof CreateAdminSessionDto>(key: K) =>
-        (value: CreateAdminSessionDto[K]) => setForm((prev) => ({ ...prev, [key]: value }));
-
-    const handleCreate = async () => {
-        setSaving(true);
-        try {
-            const payload: CreateAdminSessionDto = {
-                adminId: form.adminId ?? "",
-                sessionToken: form.sessionToken ?? "",
-                ipAddress: form.ipAddress,
-                userAgent: form.userAgent,
-                expiresAt: form.expiresAt ?? "",
-                isActive: true,
-            };
-            await apiFetch("/AdminsSessions", { method: "POST", body: JSON.stringify(payload) });
-            setShowModal(false);
-            load();
-        } catch {
-            setError("Błąd zapisu.");
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    const handleDelete = async (id: number) => {
-        if (!confirm("Na pewno usunąć sesję?")) return;
-        try {
-            await apiFetch(`/AdminsSessions/${id}`, { method: "DELETE" });
-            load();
-        } catch {
-            setError("Błąd usuwania.");
-        }
-    };
-
     const cols: Column<AdminSessionListDto>[] = [
-        { key: "sessionId", label: "ID" },
         { key: "adminEmail", label: "Administrator" },
         { key: "ipAddress", label: "Adres IP" },
         { key: "isActive", label: "Status", render: (v) => <StatusBadge active={Boolean(v)} /> },
-        { key: "createdAt", label: "Utworzona", render: (v) => formatDate(v as string) },
-        { key: "expiresAt", label: "Wygasa", render: (v) => formatDate(v as string) },
+        { key: "createdAt", label: "Zalogowano", render: (v) => formatDate(v as string) },
+        { key: "loggedOutAt", label: "Wylogowano", render: (v) => formatDate(v as string | null) },
     ];
 
     return (
         <>
             <div className="ap-page-header">
                 <h1 className="ap-page-title">Sesje administratorów</h1>
-                <Btn variant="primary" onClick={() => { setForm({}); setShowModal(true); }}>+ Nowa sesja</Btn>
+                <Btn variant="ghost" onClick={load}>Odśwież</Btn>
             </div>
             {error && <div className="ap-error-alert">{error}</div>}
             {loading ? (
                 <div className="ap-loading">Ładowanie…</div>
             ) : (
-                <DataTable
-                    cols={cols}
-                    rows={data}
-                    keyFn={(r) => r.sessionId}
-                    actions={(row) => (
-                        <Btn size="sm" variant="danger" onClick={() => handleDelete(row.sessionId)}>Usuń</Btn>
-                    )}
-                />
-            )}
-
-            {showModal && (
-                <Modal title="Nowa sesja" onClose={() => setShowModal(false)}>
-                    <Field label="Admin ID" value={form.adminId ?? ""} onChange={setField("adminId")} required />
-                    <Field label="Token sesji" value={form.sessionToken ?? ""} onChange={setField("sessionToken")} required />
-                    <Field label="Adres IP" value={form.ipAddress ?? ""} onChange={setField("ipAddress")} />
-                    <Field label="User Agent" value={form.userAgent ?? ""} onChange={setField("userAgent")} />
-                    <Field label="Wygasa o" value={form.expiresAt ?? ""} onChange={setField("expiresAt")} type="datetime-local" required />
-                    <div className="ap-modal__footer">
-                        <Btn variant="ghost" onClick={() => setShowModal(false)}>Anuluj</Btn>
-                        <Btn variant="primary" onClick={handleCreate} disabled={saving}>
-                            {saving ? "Zapisywanie…" : "Zapisz"}
-                        </Btn>
-                    </div>
-                </Modal>
+                <DataTable cols={cols} rows={data} keyFn={(r) => r.sessionId} />
             )}
         </>
     );
@@ -738,243 +459,6 @@ function AuditLogsView() {
                         </div>
                     ))}
                 </div>
-            )}
-        </>
-    );
-}
-
-// ─── Permissions view ────────────────────────────────────────────────────────
-
-type PermModalMode = "create" | "edit" | null;
-
-function PermissionsView() {
-    const [data, setData] = useState<AdminPermissionListItemDto[]>([]);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
-    const [modal, setModal] = useState<PermModalMode>(null);
-    const [form, setForm] = useState<Partial<AdminPermissionListItemDto>>({});
-    const [saving, setSaving] = useState(false);
-
-    const load = async () => {
-        setLoading(true);
-        setError(null);
-        try {
-            const result = await apiFetch<AdminPermissionListItemDto[]>("/AdminPermissions");
-            setData(result ?? []);
-        } catch {
-            setError("Błąd ładowania uprawnień.");
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    useEffect(() => { load(); }, []);
-
-    const setField = <K extends keyof AdminPermissionListItemDto>(key: K) =>
-        (value: AdminPermissionListItemDto[K]) => setForm((prev) => ({ ...prev, [key]: value }));
-
-    const handleSave = async () => {
-        setSaving(true);
-        try {
-            const payload: CreateAdminPermissionDto = {
-                name: form.name ?? "",
-                category: form.category,
-                description: form.description,
-            };
-            if (modal === "create") {
-                await apiFetch("/AdminPermissions", { method: "POST", body: JSON.stringify(payload) });
-            } else {
-                await apiFetch(`/AdminPermissions/${form.permissionId}`, { method: "PUT", body: JSON.stringify(payload) });
-            }
-            setModal(null);
-            load();
-        } catch {
-            setError("Błąd zapisu.");
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    const handleDelete = async (id: number) => {
-        if (!confirm("Na pewno usunąć uprawnienie?")) return;
-        try {
-            await apiFetch(`/AdminPermissions/${id}`, { method: "DELETE" });
-            load();
-        } catch {
-            setError("Błąd usuwania.");
-        }
-    };
-
-    const cols: Column<AdminPermissionListItemDto>[] = [
-        { key: "permissionId", label: "ID" },
-        { key: "name", label: "Nazwa" },
-        {
-            key: "category",
-            label: "Kategoria",
-            render: (v) => v ? <span className="ap-perm-badge">{String(v)}</span> : <>—</>,
-        },
-        { key: "description", label: "Opis" },
-    ];
-
-    return (
-        <>
-            <div className="ap-page-header">
-                <h1 className="ap-page-title">Uprawnienia</h1>
-                <Btn variant="primary" onClick={() => { setForm({}); setModal("create"); }}>+ Dodaj uprawnienie</Btn>
-            </div>
-            {error && <div className="ap-error-alert">{error}</div>}
-            {loading ? <div className="ap-loading">Ładowanie…</div> : (
-                <DataTable
-                    cols={cols}
-                    rows={data}
-                    keyFn={(r) => r.permissionId}
-                    actions={(row) => (
-                        <>
-                            <Btn size="sm" onClick={() => { setForm({ ...row }); setModal("edit"); }}>Edytuj</Btn>
-                            <Btn size="sm" variant="danger" onClick={() => handleDelete(row.permissionId)}>Usuń</Btn>
-                        </>
-                    )}
-                />
-            )}
-
-            {modal && (
-                <Modal
-                    title={modal === "create" ? "Nowe uprawnienie" : "Edytuj uprawnienie"}
-                    onClose={() => setModal(null)}
-                >
-                    <Field label="Nazwa" value={form.name ?? ""} onChange={setField("name")} required />
-                    <Field label="Kategoria" value={form.category ?? ""} onChange={setField("category")} />
-                    <div className="ap-field">
-                        <label className="ap-field__label">Opis</label>
-                        <textarea
-                            value={form.description ?? ""}
-                            onChange={(e) => setField("description")(e.target.value)}
-                            rows={3}
-                            className="ap-field__textarea"
-                        />
-                    </div>
-                    <div className="ap-modal__footer">
-                        <Btn variant="ghost" onClick={() => setModal(null)}>Anuluj</Btn>
-                        <Btn variant="primary" onClick={handleSave} disabled={saving}>
-                            {saving ? "Zapisywanie…" : "Zapisz"}
-                        </Btn>
-                    </div>
-                </Modal>
-            )}
-        </>
-    );
-}
-
-// ─── Role permissions view ────────────────────────────────────────────────────
-
-function RolePermissionsView() {
-    const [data, setData] = useState<AdminRolePermissionListItemDto[]>([]);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
-    const [showModal, setShowModal] = useState(false);
-    const [form, setForm] = useState<Partial<CreateAdminRolePermissionDto>>({});
-    const [saving, setSaving] = useState(false);
-
-    const load = async () => {
-        setLoading(true);
-        setError(null);
-        try {
-            const result = await apiFetch<AdminRolePermissionListItemDto[]>("/AdminRolePermissions");
-            setData(result ?? []);
-        } catch {
-            setError("Błąd ładowania przypisań ról.");
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    useEffect(() => { load(); }, []);
-
-    const handleCreate = async () => {
-        setSaving(true);
-        try {
-            const payload: CreateAdminRolePermissionDto = {
-                role: form.role ?? "",
-                permissionId: Number(form.permissionId),
-            };
-            await apiFetch("/AdminRolePermissions", { method: "POST", body: JSON.stringify(payload) });
-            setShowModal(false);
-            load();
-        } catch {
-            setError("Błąd zapisu.");
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    const handleDelete = async (id: number) => {
-        if (!confirm("Na pewno usunąć przypisanie?")) return;
-        try {
-            await apiFetch(`/AdminRolePermissions/${id}`, { method: "DELETE" });
-            load();
-        } catch {
-            setError("Błąd usuwania.");
-        }
-    };
-
-    const cols: Column<AdminRolePermissionListItemDto>[] = [
-        { key: "rolePermissionId", label: "ID" },
-        { key: "role", label: "Rola", render: (v) => <RoleBadge role={String(v)} /> },
-        { key: "permissionId", label: "ID uprawnienia" },
-        { key: "permissionName", label: "Uprawnienie" },
-        {
-            key: "permissionCategory",
-            label: "Kategoria",
-            render: (v) => v ? <span className="ap-perm-badge">{String(v)}</span> : <>—</>,
-        },
-    ];
-
-    return (
-        <>
-            <div className="ap-page-header">
-                <h1 className="ap-page-title">Role i uprawnienia</h1>
-                <Btn variant="primary" onClick={() => { setForm({ role: "moderator" }); setShowModal(true); }}>
-                    + Przypisz uprawnienie
-                </Btn>
-            </div>
-            {error && <div className="ap-error-alert">{error}</div>}
-            {loading ? <div className="ap-loading">Ładowanie…</div> : (
-                <DataTable
-                    cols={cols}
-                    rows={data}
-                    keyFn={(r) => r.rolePermissionId}
-                    actions={(row) => (
-                        <Btn size="sm" variant="danger" onClick={() => handleDelete(row.rolePermissionId)}>Usuń</Btn>
-                    )}
-                />
-            )}
-
-            {showModal && (
-                <Modal title="Przypisz uprawnienie do roli" onClose={() => setShowModal(false)}>
-                    <SelectField
-                        label="Rola"
-                        value={form.role ?? "moderator"}
-                        onChange={(v) => setForm((p) => ({ ...p, role: v }))}
-                        options={[
-                            { value: "moderator", label: "Moderator" },
-                            { value: "admin", label: "Admin" },
-                            { value: "superadmin", label: "Superadmin" },
-                        ]}
-                    />
-                    <Field
-                        label="ID uprawnienia"
-                        value={String(form.permissionId ?? "")}
-                        onChange={(v) => setForm((p) => ({ ...p, permissionId: Number(v) }))}
-                        type="number"
-                        required
-                    />
-                    <div className="ap-modal__footer">
-                        <Btn variant="ghost" onClick={() => setShowModal(false)}>Anuluj</Btn>
-                        <Btn variant="primary" onClick={handleCreate} disabled={saving}>
-                            {saving ? "Zapisywanie…" : "Zapisz"}
-                        </Btn>
-                    </div>
-                </Modal>
             )}
         </>
     );
@@ -1095,15 +579,531 @@ function ReportedContentsView() {
     );
 }
 
+// ─── Categories view ─────────────────────────────────────────────────────────
+
+type CategoryModalMode = "create" | "edit" | null;
+
+function CategoriesView({ isAdmin }: { isAdmin: boolean }) {
+    const [data, setData] = useState<CategoryDto[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
+    const [modal, setModal] = useState<CategoryModalMode>(null);
+    const [form, setForm] = useState<Partial<CategoryDto>>({});
+    const [saving, setSaving] = useState(false);
+
+    const load = async () => {
+        setLoading(true);
+        setError(null);
+        try {
+            const result = await apiFetch<CategoryDto[]>("/Categories");
+            setData(result ?? []);
+        } catch {
+            setError("Błąd ładowania kategorii.");
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => { load(); }, []);
+
+    const handleSave = async () => {
+        setSaving(true);
+        try {
+            const payload = { name: form.name ?? "" };
+            if (modal === "create") {
+                await apiFetch("/Categories", { method: "POST", body: JSON.stringify(payload) });
+            } else {
+                await apiFetch(`/Categories/${form.categoryId}`, { method: "PUT", body: JSON.stringify(payload) });
+            }
+            setModal(null);
+            load();
+        } catch {
+            setError("Błąd zapisu.");
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleDelete = async (id: number) => {
+        if (!confirm("Na pewno usunąć kategorię?")) return;
+        try {
+            await apiFetch(`/Categories/${id}`, { method: "DELETE" });
+            load();
+        } catch {
+            setError("Błąd usuwania.");
+        }
+    };
+
+    const cols: Column<CategoryDto>[] = [
+        { key: "categoryId", label: "ID" },
+        { key: "name", label: "Nazwa" },
+    ];
+
+    return (
+        <>
+            <div className="ap-page-header">
+                <h1 className="ap-page-title">Kategorie</h1>
+                <Btn variant="primary" onClick={() => { setForm({}); setModal("create"); }}>+ Dodaj kategorię</Btn>
+            </div>
+            {error && <div className="ap-error-alert">{error}</div>}
+            {loading ? <div className="ap-loading">Ładowanie…</div> : (
+                <DataTable
+                    cols={cols}
+                    rows={data}
+                    keyFn={(r) => r.categoryId}
+                    actions={(row) => (
+                        <>
+                            <Btn size="sm" onClick={() => { setForm({ ...row }); setModal("edit"); }}>Edytuj</Btn>
+                            {isAdmin && (
+                                <Btn size="sm" variant="danger" onClick={() => handleDelete(row.categoryId)}>Usuń</Btn>
+                            )}
+                        </>
+                    )}
+                />
+            )}
+
+            {modal && (
+                <Modal
+                    title={modal === "create" ? "Nowa kategoria" : "Edytuj kategorię"}
+                    onClose={() => setModal(null)}
+                >
+                    <Field label="Nazwa" value={form.name ?? ""} onChange={(v) => setForm((p) => ({ ...p, name: v }))} required />
+                    <div className="ap-modal__footer">
+                        <Btn variant="ghost" onClick={() => setModal(null)}>Anuluj</Btn>
+                        <Btn variant="primary" onClick={handleSave} disabled={saving}>
+                            {saving ? "Zapisywanie…" : "Zapisz"}
+                        </Btn>
+                    </div>
+                </Modal>
+            )}
+        </>
+    );
+}
+
+// ─── Subcategories view ──────────────────────────────────────────────────────
+
+type SubcategoryModalMode = "create" | "edit" | null;
+
+function SubcategoriesView({ isAdmin }: { isAdmin: boolean }) {
+    const [data, setData] = useState<SubcategoryDto[]>([]);
+    const [categories, setCategories] = useState<CategoryDto[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
+    const [modal, setModal] = useState<SubcategoryModalMode>(null);
+    const [form, setForm] = useState<Partial<SubcategoryDto>>({});
+    const [saving, setSaving] = useState(false);
+
+    const load = async () => {
+        setLoading(true);
+        setError(null);
+        try {
+            const [subcategories, cats] = await Promise.all([
+                apiFetch<SubcategoryDto[]>("/Subcategories"),
+                apiFetch<CategoryDto[]>("/Categories"),
+            ]);
+            setData(subcategories ?? []);
+            setCategories(cats ?? []);
+        } catch {
+            setError("Błąd ładowania podkategorii.");
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => { load(); }, []);
+
+    const categoryName = (id: number) => categories.find((c) => c.categoryId === id)?.name ?? "—";
+
+    const handleSave = async () => {
+        setSaving(true);
+        try {
+            const payload = { categoryId: Number(form.categoryId), name: form.name ?? "" };
+            if (modal === "create") {
+                await apiFetch("/Subcategories", { method: "POST", body: JSON.stringify(payload) });
+            } else {
+                await apiFetch(`/Subcategories/${form.subcategoryId}`, { method: "PUT", body: JSON.stringify(payload) });
+            }
+            setModal(null);
+            load();
+        } catch {
+            setError("Błąd zapisu.");
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleDelete = async (id: number) => {
+        if (!confirm("Na pewno usunąć podkategorię?")) return;
+        try {
+            await apiFetch(`/Subcategories/${id}`, { method: "DELETE" });
+            load();
+        } catch {
+            setError("Błąd usuwania.");
+        }
+    };
+
+    const cols: Column<SubcategoryDto>[] = [
+        { key: "subcategoryId", label: "ID" },
+        { key: "name", label: "Nazwa" },
+        { key: "categoryId", label: "Kategoria", render: (v) => categoryName(Number(v)) },
+    ];
+
+    return (
+        <>
+            <div className="ap-page-header">
+                <h1 className="ap-page-title">Podkategorie</h1>
+                <Btn variant="primary" onClick={() => { setForm({ categoryId: categories[0]?.categoryId }); setModal("create"); }}>
+                    + Dodaj podkategorię
+                </Btn>
+            </div>
+            {error && <div className="ap-error-alert">{error}</div>}
+            {loading ? <div className="ap-loading">Ładowanie…</div> : (
+                <DataTable
+                    cols={cols}
+                    rows={data}
+                    keyFn={(r) => r.subcategoryId}
+                    actions={(row) => (
+                        <>
+                            <Btn size="sm" onClick={() => { setForm({ ...row }); setModal("edit"); }}>Edytuj</Btn>
+                            {isAdmin && (
+                                <Btn size="sm" variant="danger" onClick={() => handleDelete(row.subcategoryId)}>Usuń</Btn>
+                            )}
+                        </>
+                    )}
+                />
+            )}
+
+            {modal && (
+                <Modal
+                    title={modal === "create" ? "Nowa podkategoria" : "Edytuj podkategorię"}
+                    onClose={() => setModal(null)}
+                >
+                    <SelectField
+                        label="Kategoria"
+                        value={String(form.categoryId ?? "")}
+                        onChange={(v) => setForm((p) => ({ ...p, categoryId: Number(v) }))}
+                        options={categories.map((c) => ({ value: String(c.categoryId), label: c.name }))}
+                    />
+                    <Field label="Nazwa" value={form.name ?? ""} onChange={(v) => setForm((p) => ({ ...p, name: v }))} required />
+                    <div className="ap-modal__footer">
+                        <Btn variant="ghost" onClick={() => setModal(null)}>Anuluj</Btn>
+                        <Btn variant="primary" onClick={handleSave} disabled={saving}>
+                            {saving ? "Zapisywanie…" : "Zapisz"}
+                        </Btn>
+                    </div>
+                </Modal>
+            )}
+        </>
+    );
+}
+
+// ─── Roles view ──────────────────────────────────────────────────────────────
+
+function RolesView() {
+    const [roles, setRoles] = useState<RoleDto[]>([]);
+    const [allPermissions, setAllPermissions] = useState<PermissionDto[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
+
+    const [createModalOpen, setCreateModalOpen] = useState(false);
+    const [newRoleName, setNewRoleName] = useState("");
+    const [saving, setSaving] = useState(false);
+
+    const [managingRole, setManagingRole] = useState<RoleDto | null>(null);
+    const [selectedPermissionIds, setSelectedPermissionIds] = useState<Set<number>>(new Set());
+
+    const load = async () => {
+        setLoading(true);
+        setError(null);
+        try {
+            const [rolesResult, permissionsResult] = await Promise.all([
+                apiFetch<RoleDto[]>("/Roles"),
+                apiFetch<PermissionDto[]>("/Permissions"),
+            ]);
+            setRoles(rolesResult ?? []);
+            setAllPermissions(permissionsResult ?? []);
+        } catch {
+            setError("Błąd ładowania ról.");
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => { load(); }, []);
+
+    const handleCreateRole = async () => {
+        setSaving(true);
+        try {
+            await apiFetch("/Roles", { method: "POST", body: JSON.stringify({ name: newRoleName }) });
+            setCreateModalOpen(false);
+            setNewRoleName("");
+            load();
+        } catch {
+            setError("Błąd tworzenia roli.");
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleDeleteRole = async (role: RoleDto) => {
+        if (!confirm(`Na pewno usunąć rolę "${role.name}"?`)) return;
+        try {
+            await apiFetch(`/Roles/${role.roleId}`, { method: "DELETE" });
+            load();
+        } catch {
+            setError("Błąd usuwania roli.");
+        }
+    };
+
+    const openManagePermissions = (role: RoleDto) => {
+        setManagingRole(role);
+        setSelectedPermissionIds(new Set(role.permissions.map((p) => p.permissionId)));
+    };
+
+    const togglePermission = (permissionId: number) => {
+        setSelectedPermissionIds((prev) => {
+            const next = new Set(prev);
+            if (next.has(permissionId)) next.delete(permissionId);
+            else next.add(permissionId);
+            return next;
+        });
+    };
+
+    const handleSavePermissions = async () => {
+        if (!managingRole) return;
+        setSaving(true);
+        try {
+            await apiFetch(`/Roles/${managingRole.roleId}/permissions`, {
+                method: "PUT",
+                body: JSON.stringify({ permissionIds: Array.from(selectedPermissionIds) }),
+            });
+            setManagingRole(null);
+            load();
+        } catch {
+            setError("Błąd zapisu uprawnień roli.");
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const isProtectedRole = (name: string) => ["admin", "user"].includes(name.toLowerCase());
+
+    const cols: Column<RoleDto>[] = [
+        { key: "name", label: "Rola", render: (_v, row) => <RoleBadge name={row.name} /> },
+        { key: "userCount", label: "Użytkownicy" },
+        {
+            key: "permissions",
+            label: "Uprawnienia",
+            render: (_v, row) =>
+                row.permissions.length === 0 ? (
+                    <span className="ap-empty-icon">—</span>
+                ) : (
+                    <>
+                        {row.permissions.slice(0, 4).map((p) => (
+                            <PermissionBadge key={p.permissionId} permission={p} />
+                        ))}
+                        {row.permissions.length > 4 && <span> +{row.permissions.length - 4}</span>}
+                    </>
+                ),
+        },
+    ];
+
+    return (
+        <>
+            <div className="ap-page-header">
+                <h1 className="ap-page-title">Role</h1>
+                <Btn variant="primary" onClick={() => { setNewRoleName(""); setCreateModalOpen(true); }}>
+                    + Dodaj rolę
+                </Btn>
+            </div>
+            {error && <div className="ap-error-alert">{error}</div>}
+            {loading ? <div className="ap-loading">Ładowanie…</div> : (
+                <DataTable
+                    cols={cols}
+                    rows={roles}
+                    keyFn={(r) => r.roleId}
+                    actions={(row) => (
+                        <>
+                            <Btn size="sm" onClick={() => openManagePermissions(row)}>Uprawnienia</Btn>
+                            {!isProtectedRole(row.name) && (
+                                <Btn size="sm" variant="danger" onClick={() => handleDeleteRole(row)}>Usuń</Btn>
+                            )}
+                        </>
+                    )}
+                />
+            )}
+
+            {createModalOpen && (
+                <Modal title="Nowa rola" onClose={() => setCreateModalOpen(false)}>
+                    <Field label="Nazwa roli" value={newRoleName} onChange={setNewRoleName} required />
+                    <div className="ap-modal__footer">
+                        <Btn variant="ghost" onClick={() => setCreateModalOpen(false)}>Anuluj</Btn>
+                        <Btn variant="primary" onClick={handleCreateRole} disabled={saving || !newRoleName.trim()}>
+                            {saving ? "Zapisywanie…" : "Zapisz"}
+                        </Btn>
+                    </div>
+                </Modal>
+            )}
+
+            {managingRole && (
+                <Modal title={`Uprawnienia roli: ${managingRole.name}`} onClose={() => setManagingRole(null)}>
+                    {groupPermissionsByResource(allPermissions).map(([resource, perms]) => (
+                        <div key={resource} style={{ marginBottom: "1rem" }}>
+                            <div className="ap-field__label">{resource}</div>
+                            {perms.map((p) => (
+                                <label key={p.permissionId} className="ap-check-label">
+                                    <input
+                                        type="checkbox"
+                                        checked={selectedPermissionIds.has(p.permissionId)}
+                                        onChange={() => togglePermission(p.permissionId)}
+                                    />
+                                    {p.action}
+                                    {p.description && ` — ${p.description}`}
+                                </label>
+                            ))}
+                        </div>
+                    ))}
+                    <div className="ap-modal__footer">
+                        <Btn variant="ghost" onClick={() => setManagingRole(null)}>Anuluj</Btn>
+                        <Btn variant="primary" onClick={handleSavePermissions} disabled={saving}>
+                            {saving ? "Zapisywanie…" : "Zapisz"}
+                        </Btn>
+                    </div>
+                </Modal>
+            )}
+        </>
+    );
+}
+
+// ─── Permissions view ────────────────────────────────────────────────────────
+
+type PermissionModalMode = "create" | null;
+
+function PermissionsView() {
+    const [data, setData] = useState<PermissionDto[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
+    const [modal, setModal] = useState<PermissionModalMode>(null);
+    const [form, setForm] = useState<Partial<CreatePermissionForm>>({});
+    const [saving, setSaving] = useState(false);
+
+    const load = async () => {
+        setLoading(true);
+        setError(null);
+        try {
+            const result = await apiFetch<PermissionDto[]>("/Permissions");
+            setData(result ?? []);
+        } catch {
+            setError("Błąd ładowania uprawnień.");
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => { load(); }, []);
+
+    const handleSave = async () => {
+        setSaving(true);
+        try {
+            const payload = {
+                resource: form.resource ?? "",
+                action: form.action ?? "",
+                description: form.description ?? "",
+            };
+            await apiFetch("/Permissions", { method: "POST", body: JSON.stringify(payload) });
+            setModal(null);
+            load();
+        } catch {
+            setError("Błąd zapisu uprawnienia.");
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleDelete = async (id: number) => {
+        if (!confirm("Na pewno usunąć uprawnienie?")) return;
+        try {
+            await apiFetch(`/Permissions/${id}`, { method: "DELETE" });
+            load();
+        } catch {
+            setError("Błąd usuwania uprawnienia.");
+        }
+    };
+
+    const cols: Column<PermissionDto>[] = [
+        { key: "permissionId", label: "ID" },
+        { key: "resource", label: "Tabela / zasób" },
+        { key: "action", label: "Akcja", render: (v) => <span className="ap-action-badge">{String(v)}</span> },
+        { key: "description", label: "Opis" },
+    ];
+
+    return (
+        <>
+            <div className="ap-page-header">
+                <h1 className="ap-page-title">Uprawnienia</h1>
+                <Btn variant="primary" onClick={() => { setForm({}); setModal("create"); }}>
+                    + Dodaj uprawnienie
+                </Btn>
+            </div>
+            {error && <div className="ap-error-alert">{error}</div>}
+            {loading ? <div className="ap-loading">Ładowanie…</div> : (
+                <DataTable
+                    cols={cols}
+                    rows={data}
+                    keyFn={(r) => r.permissionId}
+                    actions={(row) => (
+                        <Btn size="sm" variant="danger" onClick={() => handleDelete(row.permissionId)}>Usuń</Btn>
+                    )}
+                />
+            )}
+
+            {modal && (
+                <Modal title="Nowe uprawnienie" onClose={() => setModal(null)}>
+                    <Field
+                        label="Tabela / zasób"
+                        value={form.resource ?? ""}
+                        onChange={(v) => setForm((p) => ({ ...p, resource: v }))}
+                        required
+                    />
+                    <Field
+                        label="Akcja (np. Read, Write, Delete)"
+                        value={form.action ?? ""}
+                        onChange={(v) => setForm((p) => ({ ...p, action: v }))}
+                        required
+                    />
+                    <Field
+                        label="Opis"
+                        value={form.description ?? ""}
+                        onChange={(v) => setForm((p) => ({ ...p, description: v }))}
+                    />
+                    <div className="ap-modal__footer">
+                        <Btn variant="ghost" onClick={() => setModal(null)}>Anuluj</Btn>
+                        <Btn variant="primary" onClick={handleSave} disabled={saving}>
+                            {saving ? "Zapisywanie…" : "Zapisz"}
+                        </Btn>
+                    </div>
+                </Modal>
+            )}
+        </>
+    );
+}
+
+interface CreatePermissionForm {
+    resource: string;
+    action: string;
+    description: string;
+}
+
 // ─── App shell ────────────────────────────────────────────────────────────────
 
 const NAV_ITEMS: NavItem[] = [
     { id: "dashboard", label: "Dashboard", icon: "⬡" },
-    { id: "admins", label: "Administratorzy", icon: "◈" },
-    { id: "sessions", label: "Sesje", icon: "◉" },
-    { id: "auditlogs", label: "Logi audytu", icon: "◎" },
-    { id: "permissions", label: "Uprawnienia", icon: "◆" },
-    { id: "rolepermissions", label: "Role & Uprawnienia", icon: "◇" },
+    { id: "sessions", label: "Sesje", icon: "◉", adminOnly: true },
+    { id: "auditlogs", label: "Logi audytu", icon: "◎", adminOnly: true },
+    { id: "roles", label: "Role", icon: "☖", adminOnly: true },
+    { id: "permissions", label: "Uprawnienia", icon: "☗", adminOnly: true },
+    { id: "categories", label: "Kategorie", icon: "◆" },
+    { id: "subcategories", label: "Podkategorie", icon: "◇" },
     { id: "admoderations", label: "Moderacja niefajnych ogłoszeń", icon: "▣" },
     { id: "usermoderations", label: "Moderacja użytk.", icon: "▤" },
     { id: "reportedcontents", label: "Zgłoszenia", icon: "▥" },
@@ -1112,19 +1112,26 @@ const NAV_ITEMS: NavItem[] = [
 export default function AdminPanel() {
     const [view, setView] = useState<ViewId>("dashboard");
     const [collapsed, setCollapsed] = useState(false);
-    const [admins, setAdmins] = useState<AdminDto[]>([]);
     const [sessions, setSessions] = useState<AdminSessionListDto[]>([]);
     const [auditLogs, setAuditLogs] = useState<string[]>([]);
-    const [permissions, setPermissions] = useState<AdminPermissionListItemDto[]>([]);
+    const role = getUserRole();
+    const isAdmin = role === "Admin";
+    const navItems = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
 
     useEffect(() => {
-        apiFetch<AdminDto[]>("/Admins").then(setAdmins).catch(() => {});
         apiFetch<AdminSessionListDto[]>("/AdminsSessions/list").then(setSessions).catch(() => {});
         apiFetch<string[]>("/AdminAuditLogs").then(setAuditLogs).catch(() => {});
-        apiFetch<AdminPermissionListItemDto[]>("/AdminPermissions").then(setPermissions).catch(() => {});
     }, []);
 
-    const handleLogout = () => {
+    const handleLogout = async () => {
+        try {
+            await fetch(`${API_BASE.replace(/\/api$/, "")}/account/logout`, {
+                method: "POST",
+                headers: authHeaders(),
+            });
+        } catch {
+            // ignoruj - wylogowujemy mimo wszystko
+        }
         localStorage.removeItem("token");
         localStorage.removeItem("userId");
         window.location.href = "/login";
@@ -1145,7 +1152,7 @@ export default function AdminPanel() {
                 </div>
 
                 <nav className="ap-nav">
-                    {NAV_ITEMS.map((item) => (
+                    {navItems.map((item) => (
                         <button
                             key={item.id}
                             type="button"
@@ -1185,18 +1192,14 @@ export default function AdminPanel() {
 
                 <main className="ap-content">
                     {view === "dashboard" && (
-                        <DashboardView
-                            admins={admins}
-                            sessions={sessions}
-                            auditLogs={auditLogs}
-                            permissions={permissions}
-                        />
+                        <DashboardView sessions={sessions} auditLogs={auditLogs} />
                     )}
-                    {view === "admins" && <AdminsView />}
                     {view === "sessions" && <SessionsView />}
                     {view === "auditlogs" && <AuditLogsView />}
+                    {view === "roles" && <RolesView />}
                     {view === "permissions" && <PermissionsView />}
-                    {view === "rolepermissions" && <RolePermissionsView />}
+                    {view === "categories" && <CategoriesView isAdmin={isAdmin} />}
+                    {view === "subcategories" && <SubcategoriesView isAdmin={isAdmin} />}
                     {view === "admoderations" && <AdModerationsView />}
                     {view === "usermoderations" && <UserModerationsView />}
                     {view === "reportedcontents" && <ReportedContentsView />}
