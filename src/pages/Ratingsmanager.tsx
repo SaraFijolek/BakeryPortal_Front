@@ -1,4 +1,6 @@
 import React, { useEffect, useState, useCallback } from "react";
+import { useLocation } from "react-router-dom";
+
 export interface RatingDto {
     ratingId: number;
     fromUserId: string;
@@ -31,10 +33,9 @@ interface ApiErrorBody {
 
 const API_BASE = "https://localhost:7183/api/Ratings";
 
-// Provide your auth token however your app stores it (cookie/session/etc).
-// This helper reads a bearer token from localStorage if present; adjust to your auth flow.
+// Token jest zapisany pod kluczem "token" (tak jak w AdsPage)
 function authHeaders(): HeadersInit {
-    const token = window.localStorage.getItem("authToken");
+    const token = window.localStorage.getItem("token");
     return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
@@ -101,6 +102,41 @@ function StarScore({ score }: { score: number }) {
     );
 }
 
+interface StarPickerProps {
+    value: number;
+    onChange: (value: number) => void;
+    disabled?: boolean;
+}
+
+function StarPicker({ value, onChange, disabled }: StarPickerProps) {
+    return (
+        <div role="radiogroup" aria-label="Score (1–5)" style={{ display: "inline-flex", gap: 2 }}>
+            {[1, 2, 3, 4, 5].map((n) => (
+                <button
+                    key={n}
+                    type="button"
+                    role="radio"
+                    aria-checked={value === n}
+                    aria-label={`${n} star${n === 1 ? "" : "s"}`}
+                    onClick={() => onChange(n)}
+                    disabled={disabled}
+                    style={{
+                        fontSize: "1.5rem",
+                        lineHeight: 1,
+                        background: "none",
+                        border: "none",
+                        padding: 0,
+                        cursor: disabled ? "default" : "pointer",
+                        color: n <= value ? "#f5a623" : "#ccc",
+                    }}
+                >
+                    {n <= value ? "★" : "☆"}
+                </button>
+            ))}
+        </div>
+    );
+}
+
 interface FormState {
     fromUserId: string;
     toUserId: string;
@@ -121,6 +157,11 @@ export default function RatingsManager() {
     const [submitting, setSubmitting] = useState(false);
     const [formError, setFormError] = useState<string | null>(null);
 
+    // Dane przekazane z AdsPage (autor ogłoszenia) + zalogowany użytkownik
+    const location = useLocation();
+    const target = location.state as { toUserId?: string; toUserName?: string } | null;
+    const currentUserId = localStorage.getItem("userId") ?? "";
+
     const load = useCallback(async () => {
         setLoading(true);
         setError(null);
@@ -140,7 +181,11 @@ export default function RatingsManager() {
 
     function startCreate() {
         setEditingId(0); // 0 = creating new
-        setForm(emptyForm);
+        setForm({
+            fromUserId: currentUserId,
+            toUserId: target?.toUserId ?? "",
+            score: 5,
+        });
         setFormError(null);
     }
 
@@ -192,63 +237,21 @@ export default function RatingsManager() {
     const isFormOpen = editingId !== null;
 
     return (
-        <div>
-            <div>
-                <h1>Ratings</h1>
-                <p>
-                    {ratings.length} rating{ratings.length === 1 ? "" : "s"} recorded
-                </p>
-                {!isFormOpen && <button onClick={startCreate}>New rating</button>}
+        <div className="ads-root">
+            <div className="ap-topbar">
+                <h1 className="ap-page-title">Oceny użytkowników</h1>
+                {!isFormOpen && (
+                    <button className="ap-btn ap-btn--primary" onClick={startCreate}>
+                        + Nowa ocena
+                    </button>
+                )}
             </div>
 
-            {isFormOpen && (
-                <form onSubmit={handleSubmit}>
-                    <h2>{editingId === 0 ? "New rating" : `Edit rating #${editingId}`}</h2>
+            <p className="ap-ads-count">
+                {ratings.length} rating{ratings.length === 1 ? "" : "s"} recorded
+            </p>
 
-                    <div>
-                        <label>
-                            From user ID
-                            <input
-                                value={form.fromUserId}
-                                onChange={(e) => setForm((f) => ({ ...f, fromUserId: e.target.value }))}
-                                required
-                            />
-                        </label>
-                        <label>
-                            To user ID
-                            <input
-                                value={form.toUserId}
-                                onChange={(e) => setForm((f) => ({ ...f, toUserId: e.target.value }))}
-                                required
-                            />
-                        </label>
-                        <label>
-                            Score (1–5)
-                            <input
-                                type="number"
-                                min={1}
-                                max={5}
-                                value={form.score}
-                                onChange={(e) => setForm((f) => ({ ...f, score: Number(e.target.value) }))}
-                                required
-                            />
-                        </label>
-                    </div>
-
-                    {formError && <div>{formError}</div>}
-
-                    <div>
-                        <button type="button" onClick={cancelEdit} disabled={submitting}>
-                            Cancel
-                        </button>
-                        <button type="submit" disabled={submitting}>
-                            {submitting ? "Saving…" : "Save"}
-                        </button>
-                    </div>
-                </form>
-            )}
-
-            {error && <div>{error}</div>}
+            {error && <p className="ap-error-msg">{error}</p>}
 
             {loading ? (
                 <p>Loading ratings…</p>
@@ -272,9 +275,7 @@ export default function RatingsManager() {
                             <td>{r.ratingId}</td>
                             <td>{r.fromUserName || r.fromUserId}</td>
                             <td>{r.toUserName || r.toUserId}</td>
-                            <td>
-                                <StarScore score={r.score} />
-                            </td>
+                            <td><StarScore score={r.score} /></td>
                             <td>{new Date(r.createdAt).toLocaleDateString()}</td>
                             <td>
                                 <button onClick={() => startEdit(r)}>Edit</button>
@@ -284,6 +285,62 @@ export default function RatingsManager() {
                     ))}
                     </tbody>
                 </table>
+            )}
+
+            {/* ── MODAL: NOWA / EDYCJA OCENY ── */}
+            {isFormOpen && (
+                <div
+                    className="up-modal-overlay"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="rating-modal-title"
+                >
+                    <form className="up-modal" onSubmit={handleSubmit}>
+                        <div className="up-modal-icon">⭐</div>
+                        <h2 id="rating-modal-title" className="up-modal-title">
+                            {editingId === 0 ? "Nowa ocena" : `Edytuj ocenę #${editingId}`}
+                        </h2>
+
+                        <p className="up-modal-desc">
+                            {editingId === 0
+                                ? target?.toUserId
+                                    ? <>Oceniasz użytkownika <strong>{target.toUserName ?? "—"}</strong>.</>
+                                    : "Aby dodać ocenę, wejdź tutaj z poziomu ogłoszenia (przycisk „Ocena użytkownika”)."
+                                : "Zmień swoją ocenę."}
+                        </p>
+
+                        <div className="ap-field">
+                            <span className="ap-info-label">Score (1–5)</span>
+                            <div>
+                                <StarPicker
+                                    value={form.score}
+                                    onChange={(score) => setForm((f) => ({ ...f, score }))}
+                                    disabled={submitting}
+                                />
+                            </div>
+                        </div>
+
+                        {formError && <p className="ap-error-msg">{formError}</p>}
+
+                        <div className="up-modal-actions">
+                            <button
+                                type="submit"
+                                className="up-btn up-btn--primary"
+                                disabled={submitting || !form.fromUserId || !form.toUserId}
+                            >
+                                {submitting ? "Saving…" : "Save"}
+                            </button>
+                            <button
+                                type="button"
+                                className="up-btn up-btn--ghost"
+                                onClick={cancelEdit}
+                                disabled={submitting}
+                            >
+                                Cancel
+                            </button>
+                        </div>
+                    </form>
+                </div>
             )}
         </div>
     );

@@ -99,6 +99,13 @@ export default function AdsPage() {
     /* ── Usuwanie ogłoszenia ── */
     const [deletingId, setDeletingId] = useState<number | null>(null);
 
+    /* ── Zgłaszanie ogłoszenia (modal) ── */
+    const [reportingAd, setReportingAd] = useState<AdResponseDto | null>(null);
+    const [reportReason, setReportReason] = useState("");
+    const [reportSubmitting, setReportSubmitting] = useState(false);
+    const [reportError, setReportError] = useState<string | null>(null);
+    const [reportSuccess, setReportSuccess] = useState(false);
+
     /* ── Galeria istniejących mediów (edycja) ── */
     const [expandedMediaAdId, setExpandedMediaAdId] = useState<number | null>(null);
     const [uploadingAdId, setUploadingAdId] = useState<number | null>(null);
@@ -348,6 +355,62 @@ export default function AdsPage() {
     };
 
     /* ─────────────────────────────────────────
+       Zgłaszanie ogłoszenia
+    ───────────────────────────────────────── */
+    const openReport = (ad: AdResponseDto) => {
+        setReportingAd(ad);
+        setReportReason("");
+        setReportError(null);
+        setReportSuccess(false);
+    };
+
+    const closeReport = () => {
+        setReportingAd(null);
+        setReportReason("");
+        setReportError(null);
+    };
+
+    const handleSubmitReport = async () => {
+        if (!reportingAd || !token || !userId) return;
+        if (!reportReason.trim()) {
+            setReportError("Podaj powód zgłoszenia.");
+            return;
+        }
+
+        setReportSubmitting(true);
+        setReportError(null);
+        try {
+            const res = await fetch(`${API}/AdModerations`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify({
+                    adId: reportingAd.adId,
+                    userId,
+                    action: "Reported",
+                    reason: reportReason.trim(),
+                }),
+            });
+
+            if (!res.ok) {
+                const body = await res.json().catch(() => null);
+                throw new Error(body?.message ?? `Błąd ${res.status}`);
+            }
+
+            setReportingAd(null);
+            setReportReason("");
+            setReportSuccess(true);
+            setTimeout(() => setReportSuccess(false), 3000);
+        } catch (err: any) {
+            setReportError(err.message ?? "Nie udało się wysłać zgłoszenia.");
+        } finally {
+            setReportSubmitting(false);
+        }
+    };
+
+    /* ─────────────────────────────────────────
        Galeria istniejącego ogłoszenia — toggle
     ───────────────────────────────────────── */
     const toggleMedia = (adId: number) => {
@@ -462,6 +525,10 @@ export default function AdsPage() {
 
             {saveSuccess && (
                 <p className="ap-success-msg">Ogłoszenie zostało zapisane!</p>
+            )}
+
+            {reportSuccess && (
+                <p className="ap-success-msg">Zgłoszenie zostało wysłane. Dziękujemy!</p>
             )}
 
             {/* ─────────────────────────────────────────
@@ -842,16 +909,20 @@ export default function AdsPage() {
 
                                         <button
                                             className="ap-btn ap-btn--media ap-btn--sm"
-                                            onClick={() => navigate(`/ratingmenager/`)}
+                                            onClick={() =>
+                                                navigate("/ratingmenager/", {
+                                                    state: { toUserId: ad.userId, toUserName: ad.user?.name },
+                                                })
+                                            }
                                         >
                                             Ocena użytkownika
                                         </button>
 
                                         <button
                                             className="ap-btn ap-btn--media ap-btn--sm"
-                                            onClick={() => navigate(`/usermoderation/`)}
+                                            onClick={() => openReport(ad)}
                                         >
-                                            Moderacja  użytkownika
+                                            Zgłoś ogłoszenie
                                         </button>
                                     </div>
 
@@ -913,6 +984,48 @@ export default function AdsPage() {
                     </ul>
                 )}
             </div>
+
+            {/* ── MODAL: ZGŁOŚ OGŁOSZENIE ── */}
+            {reportingAd && (
+                <div className="up-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="report-modal-title">
+                    <div className="up-modal">
+                        <div className="up-modal-icon">🚩</div>
+                        <h2 id="report-modal-title" className="up-modal-title">Zgłoś ogłoszenie</h2>
+                        <p className="up-modal-desc">
+                            Zgłaszasz ogłoszenie <strong>{reportingAd.title}</strong>. Opisz, dlaczego uważasz,
+                            że narusza ono zasady serwisu.
+                        </p>
+
+                        <div className="ap-field">
+                            <label htmlFor="report-reason" className="ap-info-label">Powód zgłoszenia *</label>
+                            <textarea
+                                id="report-reason"
+                                value={reportReason}
+                                onChange={(e) => setReportReason(e.target.value)}
+                                className="ap-input ap-textarea"
+                                placeholder="Np. treść wulgarna, oszustwo, spam…"
+                                rows={4}
+                                autoFocus
+                            />
+                        </div>
+
+                        {reportError && <p className="ap-error-msg">{reportError}</p>}
+
+                        <div className="up-modal-actions">
+                            <button
+                                className="up-btn up-btn--primary"
+                                onClick={handleSubmitReport}
+                                disabled={reportSubmitting || !reportReason.trim()}
+                            >
+                                {reportSubmitting ? "Wysyłanie…" : "Wyślij zgłoszenie"}
+                            </button>
+                            <button className="up-btn up-btn--ghost" onClick={closeReport} disabled={reportSubmitting}>
+                                Anuluj
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

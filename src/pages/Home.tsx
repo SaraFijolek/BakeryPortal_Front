@@ -33,6 +33,8 @@ export default function Home() {
 
     const [searchText, setSearchText] = useState("");
     const [selectedCategoryId, setSelectedCategoryId] = useState("");
+    const [priceMin, setPriceMin] = useState("");
+    const [priceMax, setPriceMax] = useState("");
     const [isFiltered, setIsFiltered] = useState(false);
 
     const [latestAds, setLatestAds] = useState<AdResponseDto[]>([]);
@@ -63,13 +65,17 @@ export default function Home() {
         el.scrollBy({ left: direction * el.clientWidth, behavior: "smooth" });
     };
 
-    const loadAds = (search: string, categoryId: string) => {
+    const loadAds = (search: string, categoryId: string, minPrice: string, maxPrice: string) => {
         const token = localStorage.getItem("token");
         const headers = token ? { Authorization: `Bearer ${token}` } : undefined;
 
         const params = new URLSearchParams();
         if (search.trim()) params.set("search", search.trim());
         if (categoryId) params.set("categoryId", categoryId);
+        if (minPrice.trim()) params.set("priceMin", minPrice.trim());
+        if (maxPrice.trim()) params.set("priceMax", maxPrice.trim());
+        const userId = localStorage.getItem("userId");
+        if (userId) params.set("userId", userId);
         const query = params.toString();
 
         setAdsLoading(true);
@@ -105,13 +111,13 @@ export default function Home() {
             .then((data: CategoryDto[]) => setCategories(data))
             .catch(() => setCategories([]));
 
-        loadAds("", "");
+        loadAds("", "", "", "");
     }, []);
 
     const handleSearch = (e: FormEvent) => {
         e.preventDefault();
-        setIsFiltered(!!searchText.trim() || !!selectedCategoryId);
-        loadAds(searchText, selectedCategoryId);
+        setIsFiltered(!!searchText.trim() || !!selectedCategoryId || !!priceMin.trim() || !!priceMax.trim());
+        loadAds(searchText, selectedCategoryId, priceMin, priceMax);
     };
 
     return (
@@ -158,6 +164,21 @@ export default function Home() {
                             </option>
                         ))}
                     </select>
+
+                    <input
+                        type="number"
+                        placeholder="Cena od"
+                        min={0}
+                        value={priceMin}
+                        onChange={(e) => setPriceMin(e.target.value)}
+                    />
+                    <input
+                        type="number"
+                        placeholder="Cena do"
+                        min={0}
+                        value={priceMax}
+                        onChange={(e) => setPriceMax(e.target.value)}
+                    />
 
                     <button type="submit">Szukaj</button>
                 </form>

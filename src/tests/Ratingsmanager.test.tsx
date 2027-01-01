@@ -121,9 +121,7 @@ describe('RatingsManager', () => {
             await user.type(screen.getByLabelText(/from user id/i), 'user-1')
             await user.type(screen.getByLabelText(/to user id/i), 'user-2')
 
-            const scoreInput = screen.getByLabelText(/score/i)
-            await user.clear(scoreInput)
-            await user.type(scoreInput, '4')
+            await user.click(screen.getByRole('radio', { name: '4 stars' }))
 
             await user.click(screen.getByRole('button', { name: /save/i }))
 
@@ -196,9 +194,9 @@ describe('RatingsManager', () => {
             expect(screen.getByLabelText(/from user id/i)).toHaveValue('user-1')
             expect(screen.getByLabelText(/to user id/i)).toHaveValue('user-2')
 
-            const scoreInput = screen.getByLabelText(/score/i)
-            await user.clear(scoreInput)
-            await user.type(scoreInput, '2')
+            expect(screen.getByRole('radio', { name: '4 stars' })).toHaveAttribute('aria-checked', 'true')
+
+            await user.click(screen.getByRole('radio', { name: '2 stars' }))
             await user.click(screen.getByRole('button', { name: /save/i }))
 
             await waitFor(() =>

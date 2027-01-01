@@ -16,7 +16,8 @@ interface AdminSessionListDto {
 interface AdModerationDto {
     moderationId: number;
     adId: number;
-    adminId: string;
+    userId: string;
+    reporterUsername?: string;
     action: string;
     reason?: string;
     createdAt: string;
@@ -464,39 +465,106 @@ function AuditLogsView() {
     );
 }
 
-function AdModerationsView() {
+function AdModerationsView({ isAdmin }: { isAdmin: boolean }) {
     const [data, setData] = useState<AdModerationDto[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    const [actingId, setActingId] = useState<number | null>(null);
 
-    useEffect(() => {
-        (async () => {
-            try {
-                const result = await apiFetch<AdModerationDto[]>("/AdModerations");
-                setData(result ?? []);
-            } catch {
-                setError("Błąd ładowania moderacji ogłoszeń.");
-            } finally {
-                setLoading(false);
-            }
-        })();
-    }, []);
+    const load = async () => {
+        setLoading(true);
+        setError(null);
+        try {
+            const result = await apiFetch<AdModerationDto[]>("/AdModerations");
+            setData(result ?? []);
+        } catch {
+            setError("Błąd ładowania moderacji ogłoszeń.");
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => { load(); }, []);
+
+    const handleDeleteAd = async (row: AdModerationDto) => {
+        if (!confirm(`Na pewno usunąć ogłoszenie #${row.adId}? Ta operacja jest nieodwracalna.`)) return;
+        setActingId(row.moderationId);
+        setError(null);
+        try {
+            await apiFetch(`/Ads/${row.adId}`, { method: "DELETE" });
+            // Usunięcie ogłoszenia kaskadowo usuwa też wszystkie jego zgłoszenia.
+            setData((prev) => prev.filter((m) => m.adId !== row.adId));
+        } catch {
+            setError("Błąd usuwania ogłoszenia.");
+        } finally {
+            setActingId(null);
+        }
+    };
+
+    const handleMarkOk = async (row: AdModerationDto) => {
+        setActingId(row.moderationId);
+        setError(null);
+        try {
+            await apiFetch(`/AdModerations/${row.moderationId}`, {
+                method: "PUT",
+                body: JSON.stringify({
+                    adId: row.adId,
+                    userId: row.userId,
+                    action: "Approved",
+                    reason: row.reason,
+                }),
+            });
+            setData((prev) =>
+                prev.map((m) => (m.moderationId === row.moderationId ? { ...m, action: "Approved" } : m))
+            );
+        } catch {
+            setError("Błąd aktualizacji zgłoszenia.");
+        } finally {
+            setActingId(null);
+        }
+    };
 
     const cols: Column<AdModerationDto>[] = [
         { key: "moderationId", label: "ID" },
         { key: "adId", label: "ID ogłoszenia" },
-        { key: "adminId", label: "Admin ID" },
-        { key: "action", label: "Akcja", render: (v) => <span className="ap-action-badge">{String(v)}</span> },
+        { key: "reporterUsername", label: "Zgłaszający" },
+        { key: "action", label: "Status", render: (v) => <span className="ap-action-badge">{String(v)}</span> },
         { key: "reason", label: "Powód" },
         { key: "createdAt", label: "Data", render: (v) => formatDate(v as string) },
     ];
 
     return (
         <>
-            <h1 className="ap-page-title" style={{ marginBottom: "1.75rem" }}>Moderacja niefajnych ogłoszeń</h1>
+            <div className="ap-page-header">
+                <h1 className="ap-page-title">Moderacja niefajnych ogłoszeń</h1>
+                <Btn variant="ghost" onClick={load}>Odśwież</Btn>
+            </div>
             {error && <div className="ap-error-alert">{error}</div>}
             {loading ? <div className="ap-loading">Ładowanie…</div> : (
-                <DataTable cols={cols} rows={data} keyFn={(r) => r.moderationId} />
+                <DataTable
+                    cols={cols}
+                    rows={data}
+                    keyFn={(r) => r.moderationId}
+                    actions={isAdmin ? (row) => (
+                        <>
+                            <Btn
+                                size="sm"
+                                onClick={() => handleMarkOk(row)}
+                                disabled={actingId === row.moderationId || row.action === "Approved"}
+                            >
+                                {row.action === "Approved" ? "Oznaczone jako OK" : "Oznacz jako OK"}
+                            </Btn>
+                            <Btn
+                                size="sm"
+                                variant="danger"
+                                onClick={() => handleDeleteAd(row)}
+                                disabled={actingId === row.moderationId}
+                            >
+                                Usuń ogłoszenie
+                            </Btn>
+                        </>
+                    ) : undefined}
+                />
             )}
         </>
     );
@@ -1200,7 +1268,7 @@ export default function AdminPanel() {
                     {view === "permissions" && <PermissionsView />}
                     {view === "categories" && <CategoriesView isAdmin={isAdmin} />}
                     {view === "subcategories" && <SubcategoriesView isAdmin={isAdmin} />}
-                    {view === "admoderations" && <AdModerationsView />}
+                    {view === "admoderations" && <AdModerationsView isAdmin={isAdmin} />}
                     {view === "usermoderations" && <UserModerationsView />}
                     {view === "reportedcontents" && <ReportedContentsView />}
                 </main>

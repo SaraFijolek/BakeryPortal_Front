@@ -1,5 +1,6 @@
 import { Routes, Route } from "react-router-dom";
 import './App.css'
+import AuthWatcher from "./components/AuthWatcher";
 import Home from "./pages/Home";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
@@ -19,6 +20,8 @@ function App() {
 
 
   return (
+      <>
+      <AuthWatcher />
       <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/home" element={<Home />} />
@@ -36,6 +39,7 @@ function App() {
           <Route path ="/ratingmenager" element={<RatingsManager/>}/>
           <Route path="/usermoderation" element={<UserModerations/>}/>
       </Routes>
+      </>
 
   )
 }

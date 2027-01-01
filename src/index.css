@@ -173,6 +173,13 @@ form p {
   text-align: center;
   font-size: 0.9rem;
 }
+/* ===== FORMULARZ WERYFIKACJI 2FA ===== */
+.twofa-form .twofa-description,
+.twofa-form .twofa-description strong,
+.twofa-form input,
+.twofa-form button {
+  font-size: 16px;
+}
 
 /* ===== PASEK WYSZUKIWANIA (strona główna) ===== */
 section input,
